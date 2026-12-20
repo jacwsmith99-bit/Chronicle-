@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#111e26"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="description" content="A personal historical sandbox. Paint borders, found nations and trace the history of your world.">
+<title>CHRONICLE</title>
+<link rel="stylesheet" href="./style.css"><link rel="manifest" href="./manifest.webmanifest">
+</head><body>
+<header>
+  <div class="row brand"><button data-a="menu" data-icon="menu" aria-label="World menu"></button><h1>CHRONICLE</h1><i></i><button data-a="worlds" id="world"></button></div>
+  <button class="date" data-a="time" id="date"></button>
+  <div class="row links"><button data-a="history" aria-label="History"><span data-icon="history"></span><span>History</span></button><i></i><button data-a="help" aria-label="How to play" data-icon="help"></button><button data-a="settings" aria-label="Settings" data-icon="settings"></button></div>
+</header>
+<main id="stage">
+  <canvas id="map" aria-label="Interactive map. Select a nation, drag to pan or pinch to zoom."></canvas>
+  <div id="topLeft"><button id="view" class="panel" data-a="views"></button><div id="legend" hidden class="panel"></div></div>
+  <button id="mode" class="panel" data-a="mode"></button>
+  <nav id="tools" class="panel stack" aria-label="Map tools"></nav>
+  <div id="zoom" class="stack">
+    <div class="stack panel"><button data-a="in" data-icon="plus" aria-label="Zoom in"></button><button id="percent" data-a="fit" aria-label="Fit world">100%</button><button data-a="out" data-icon="minus" aria-label="Zoom out"></button></div>
+    <button class="panel" data-a="find" data-icon="target" aria-label="Center on nation"></button>
+  </div>
+  <button class="panel" id="nations" data-a="nations"></button>
+  <div class="panel" id="sim"></div>
+  <div id="bar"></div>
+  <div id="notice" role="status" hidden></div>
+  <div id="loading">Preparing world…</div>
+</main>
+<dialog id="dialog"><div id="dialogContent"></div></dialog>
+<input type="file" accept=".chronicle,.json" hidden id="import">
+<input type="file" accept="image/png,image/jpeg,image/webp" hidden id="importMap">
+<script type="module" src="./app.js"></script>
+</body></html>
