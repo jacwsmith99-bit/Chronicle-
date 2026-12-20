@@ -98,6 +98,13 @@ h3{font-size:1.13rem;overflow-wrap:anywhere}
 .body,.group{display:flex;flex-direction:column;gap:15px}
 .body{padding:20px 22px 23px}
 .group{gap:8px}
+.slot{display:flex;align-items:center;gap:2px;background:#192f3c;border:1px solid var(--line);border-radius:9px}
+.slot .link{flex:1;min-width:0;gap:10px;padding:11px}
+.slot small{font-size:.8rem;line-height:1.35}
+.slot small:last-child{color:#9bafbc}
+button.danger{color:#ffaba0}
+.slot .danger{padding:0 11px}
+.slot .danger:focus-visible{outline-color:#ffaba0}
 p{line-height:1.47;overflow-wrap:anywhere;color:#d2dce0}
 .link{width:100%;min-height:50px;justify-content:flex-start;text-align:left;padding:9px 10px;white-space:normal;gap:14px}
 .link>span:not(.count){flex:1;min-width:0;overflow-wrap:anywhere}

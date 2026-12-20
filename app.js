@@ -3,7 +3,7 @@ import {Game,Draft,deck,simulate,modes,eras,govs,years} from './game.js'
 import {baseConfig,geography,getEarth,colors,clamp,regions,terrainColors,terrains,landCost,usesGeneratedRivers} from './world.js'
 import {drawFlag,flag,motifs,emblems} from './flags.js'
 import {View,views,paintLand} from './map.js'
-import {saves,save,load,backup,download,importWorld} from './store.js'
+import {AUTOSAVE,saves,save,saveManual,deleteSave,load,backup,download,importWorld} from './store.js?v=3'
 const $=s=>document.querySelector(s),map=$('#map'),v=new View(map),dlg=$('#dialog')
 const esc=x=>String(x??'').replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]))
 const caret=icon('down',16),btn=(a,text,cls='',args='')=>'<button data-a="'+esc(a)+'" class="'+cls+'" '+args+'>'+text+'</button>'
@@ -200,9 +200,17 @@ document.addEventListener('click',async e=>{
   if(b&&g)try{await actions(b.dataset.a)}catch(err){console.error(err);if(dlg.open)modal('Unable to complete action','<p>'+esc(err.message)+'</p>');else toast(err.message)}
 })
 async function boot(){
-  let list=[]
-  try{list=await saves();if(list.length)return init(await load(list[0]))}catch{toast('Could not open the last save. Starting a fresh world.')}
-  init(new Game(baseConfig,geography(baseConfig)),true)
+  try{
+    const list=await saves(),auto=list.find(s=>s.id===AUTOSAVE)
+    // Before the shared slot existed, every world was stored independently.
+    // Resume the last legacy world without modifying any of those saves.
+    const last=auto||list.find(s=>!s.kind)
+    if(last)return init(await load(last))
+    init(new Game(baseConfig,geography(baseConfig)),!list.length)
+  }catch{
+    init(new Game(baseConfig,geography(baseConfig)))
+    toast('Could not resume your world. Check Saved worlds before playing.',6000)
+  }
 }
 boot().catch(e=>$('#loading').textContent=e.message)
 
@@ -367,7 +375,7 @@ function modesDialog(){
   modal('Game mode',modes.map((x,i)=>btn('mode:'+x,'<span>'+x+'<small style="white-space:normal">'+descriptions[i]+'</small></span>'+(g.c.mode===x?icon('check'):''),'link')).join(''))
 }
 function help(){
-  modal('How to play','<h3>Found the first nation</h3><p>Classic begins with empty land. Draw your first card and brush over land, or use Auto. Finish to found your nation. Future draws may found another nation, expand a border or change the course of history. A canceled draw waits for you to resume it.</p><h3>Shape the next turn</h3><p>Tap a country to select it. Tap it again or use its flag to view its ruler, relationships and history. Draw a card, then follow its instructions.</p><h3>Paint a border</h3><p>For expansion, start at your highlighted frontier and drag onto nearby land. Green and sandy areas without a border are unclaimed. Mountains and foreign land cost more. Adjust brush size with the slider. Auto fills eligible land for you.</p><p>Undo and redo affect the current edit. Finish records the event. Cancel discards it. God mode unlocks the free brush and eraser.</p><h3>Move around</h3><p>Drag to pan. While painting, use two fingers or the hand tool. Pinch or scroll to zoom. Tap the zoom percentage to fit the world and the target to find your nation.</p><h3>Let history run</h3><p>Simulate plays automatically until paused. Pick a speed or run a fixed number of turns. Open History to scrub through time or branch into another save.</p><p class="muted">Saves live in this browser. Export a backup before clearing site data or changing devices.</p><p class="muted">Earth outlines and borders use Natural Earth data from world-atlas. Regional terrain, rulers, flags and dates are fictional.</p>')
+  modal('How to play','<h3>Found the first nation</h3><p>Classic begins with empty land. Draw your first card and brush over land, or use Auto. Finish to found your nation. Future draws may found another nation, expand a border or change the course of history. A canceled draw waits for you to resume it.</p><h3>Shape the next turn</h3><p>Tap a country to select it. Tap it again or use its flag to view its ruler, relationships and history. Draw a card, then follow its instructions.</p><h3>Paint a border</h3><p>For expansion, start at your highlighted frontier and drag onto nearby land. Green and sandy areas without a border are unclaimed. Mountains and foreign land cost more. Adjust brush size with the slider. Auto fills eligible land for you.</p><p>Undo and redo affect the current edit. Finish records the event. Cancel discards it. God mode unlocks the free brush and eraser.</p><h3>Move around</h3><p>Drag to pan. While painting, use two fingers or the hand tool. Pinch or scroll to zoom. Tap the zoom percentage to fit the world and the target to find your nation.</p><h3>Let history run</h3><p>Simulate plays automatically until paused. Pick a speed or run a fixed number of turns. Open History to scrub through time or start a new timeline.</p><p class="muted">All worlds share one autosave in this browser. Use Save game to keep a separate copy before switching worlds. Export a backup before clearing site data or changing devices.</p><p class="muted">Earth outlines and borders use Natural Earth data from world-atlas. Regional terrain, rulers, flags and dates are fictional.</p>')
 }
 
 
@@ -375,7 +383,7 @@ const types=['Continents','Supercontinent','Archipelago','Inland Sea','Twin Cont
 const randomSeed=()=>Math.random().toString(36).slice(2,10).toUpperCase()
 function setup(){
   cfg={...baseConfig,name:'New world',seed:randomSeed()};maskImage=null
-  modal('New world','<canvas class="preview" id="preview"></canvas><div class="between"><small id="geoStatus">Generating…</small>'+btn('shuffle',icon('dice',17)+'New seed','secondary')+'</div><div class="grid">'+textField('name','World name',cfg.name)+textField('seed','World seed',cfg.seed)+drop('type','Geography',types,cfg.type)+drop('size','Map size',[[512,'Small'],[1024,'Medium'],[1536,'Large'],[2048,'Enormous']],cfg.size)+drop('modeSelect','Mode',modes,cfg.mode)+drop('populate','Starting nations',[['Empty','Blank map'],['Sparse','Sparse'],['Populated','Populated'],['Borders','Real borders']],cfg.populate)+'</div><div class="group" id="maskTools" hidden>'+'<div class="pair">'+btn('mask','Import land mask','secondary')+btn('editor','Edit coastline','secondary')+'</div>'+'<small>Light areas become land. Dark areas become water. The map uses a 2 to 1 aspect ratio.</small>'+range('threshold','Land threshold',125,1,254)+check('invert','Invert land and water',false)+'</div><details><summary>World settings</summary><div class="grid">'+drop('startAge','Starting era',eras.map((t,i)=>[i,t]),0)+drop('step','Years per turn',[1,5,10,25,50,[0,'Variable']],10)+'<label>Starting year<input id="year" type="number" min="-9999" max="99999" value="1"></label><label>Nation count<input type="number" id="num" min="1" max="40" value="13"></label>'+range('count','Continents',3,2,7)+range('cover','Land coverage',48,12,80)+range('rough','Coastline complexity',55,10,90)+range('islands','Island frequency',12,0,60)+range('peaks','Mountain density',50,1,100)+range('wet','Moisture',50,1,100)+range('temp','Temperature',50,1,100)+range('rivers','River density',48,0,100)+'</div></details>'+btn('create','Create world','primary')+'<small>Your existing world stays in Saved worlds.</small>',true,'setup')
+  modal('New world','<canvas class="preview" id="preview"></canvas><div class="between"><small id="geoStatus">Generating…</small>'+btn('shuffle',icon('dice',17)+'New seed','secondary')+'</div><div class="grid">'+textField('name','World name',cfg.name)+textField('seed','World seed',cfg.seed)+drop('type','Geography',types,cfg.type)+drop('size','Map size',[[512,'Small'],[1024,'Medium'],[1536,'Large'],[2048,'Enormous']],cfg.size)+drop('modeSelect','Mode',modes,cfg.mode)+drop('populate','Starting nations',[['Empty','Blank map'],['Sparse','Sparse'],['Populated','Populated'],['Borders','Real borders']],cfg.populate)+'</div><div class="group" id="maskTools" hidden>'+'<div class="pair">'+btn('mask','Import land mask','secondary')+btn('editor','Edit coastline','secondary')+'</div>'+'<small>Light areas become land. Dark areas become water. The map uses a 2 to 1 aspect ratio.</small>'+range('threshold','Land threshold',125,1,254)+check('invert','Invert land and water',false)+'</div><details><summary>World settings</summary><div class="grid">'+drop('startAge','Starting era',eras.map((t,i)=>[i,t]),0)+drop('step','Years per turn',[1,5,10,25,50,[0,'Variable']],10)+'<label>Starting year<input id="year" type="number" min="-9999" max="99999" value="1"></label><label>Nation count<input type="number" id="num" min="1" max="40" value="13"></label>'+range('count','Continents',3,2,7)+range('cover','Land coverage',48,12,80)+range('rough','Coastline complexity',55,10,90)+range('islands','Island frequency',12,0,60)+range('peaks','Mountain density',50,1,100)+range('wet','Moisture',50,1,100)+range('temp','Temperature',50,1,100)+range('rivers','River density',48,0,100)+'</div></details>'+btn('create','Create world','primary')+'<small>Creating a world replaces the autosave. Use Save game first to keep your current world.</small>',true,'setup')
   dlg.querySelectorAll('input,select').forEach(el=>el.onchange=previewWorld)
   previewWorld()
 }
@@ -444,19 +452,78 @@ $('#importMap').onchange=async e=>{
 }
 $('#import').onchange=async e=>{
   let file=e.target.files[0];if(!file)return
-  try{init(await importWorld(file),true)}catch{modal('Import failed','<p>This file could not be read. Choose an exported .chronicle world.</p>')}e.target.value=''
+  try{
+    const imported=await importWorld(file)
+    confirmSlot('Import save?','Open “'+imported.c.name+'” and replace the shared autosave?', 'Import',()=>init(imported,true))
+  }catch{modal('Import failed','<p>This file could not be read. Choose an exported .chronicle world.</p>')}
+  e.target.value=''
+}
+const saveName=s=>s.label||s.name
+const saveDetails=s=>'Year '+s.y+' · Turn '+(s.turn+1)+' · '+s.n+(s.n===1?' nation':' nations')
+function slotRow(s,writing=false){
+  const name=saveName(s),auto=s.id===AUTOSAVE
+  const stamp=new Date(s.time).toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit'})
+  const info='<span>'+esc(name)+'<small>'+esc(saveDetails(s))+'</small><small>'+esc(stamp)+'</small></span>'
+  const select=btn((writing?'overwrite:':'load:')+s.id,icon(auto?'clock':'globe',18)+info,'link',
+    'aria-label="'+(writing?'Overwrite ':'Load ')+(auto?'autosave for ':'')+esc(name)+'"')
+  return '<div class="slot">'+select+(writing?'':btn('remove:'+s.id,'Delete','danger','aria-label="Delete '+(auto?'autosave for ':'')+esc(name)+'"'))+'</div>'
+}
+async function showSaves(writing=false){
+  const list=await saves(),auto=list.find(s=>s.id===AUTOSAVE),manual=list.filter(s=>s.id!==AUTOSAVE)
+  if(writing){
+    const overwrite=manual.length?'<hr><h3>Overwrite a save</h3><div class="group">'+manual.map(s=>slotRow(s,true)).join('')+'</div>':''
+    modal('Save game',textField('saveName','Save name',g.c.name)+btn('saveNew',icon('save',18)+'Save as new','primary')+overwrite)
+    return
+  }
+  modal('Saved worlds','<div class="pair">'+btn('saveGame','Save game','primary')+btn('new','New world','secondary')+'</div>'+
+    '<div class="group"><h3>Autosave</h3>'+(auto?slotRow(auto):'<small>No autosave yet.</small>')+
+    '<small>All worlds share this slot. Each autosave replaces the last one.</small></div><hr>'+
+    '<div class="group"><h3>Manual saves</h3>'+(manual.length?manual.map(s=>slotRow(s)).join(''):'<small>Use Save game to keep a world here.</small>')+'</div>'+
+    btn('import',icon('load',18)+'Import save','secondary'))
+}
+function confirmSlot(title,message,action,accept,back='close',danger=false){
+  modal(title,'<p>'+esc(message)+'</p><div class="pair">'+btn(back,'Cancel','secondary')+
+    '<button id="confirmSlot" class="'+(danger?'danger secondary':'primary')+'">'+esc(action)+'</button></div>')
+  const button=$('#confirmSlot')
+  button.onclick=async()=>{
+    button.disabled=true
+    try{await accept()}catch(e){modal('Unable to complete action','<p>'+esc(e.message)+'</p>')}
+  }
+}
+async function keepSave(label,slot){
+  try{await saveManual(g,label,slot)}
+  catch(e){throw Error('Could not save this world. Check available storage or export a backup.')}
+  close();toast('Saved “'+(label.trim()||g.c.name)+'”.')
+}
+async function slotAction(action,id){
+  const slot=(await saves()).find(s=>s.id===id)
+  if(!slot)throw Error('This save is no longer available.')
+  const auto=id===AUTOSAVE,name=saveName(slot),title=(auto?'the autosave for ':'')+'“'+name+'”'
+  if(action==='remove'){
+    return confirmSlot('Delete save?','Delete '+title+' and its history? This cannot be undone.'+
+      (auto?' Continuing play will create a new autosave.':''),'Delete',async()=>{
+      await deleteSave(slot);await showSaves()
+    },'worlds',true)
+  }
+  if(action==='overwrite'){
+    return confirmSlot('Overwrite save?','Replace '+title+' with '+g.c.name+' at year '+g.y+'? The previous save will be lost.',
+      'Overwrite',()=>keepSave(name,slot),'saveGame',true)
+  }
+  if(auto)return init(await load(slot))
+  confirmSlot('Load save?','Load '+title+' at year '+slot.y+'? This replaces the shared autosave. Your manual save will stay unchanged.',
+    'Load',async()=>init(await load(slot),true),'worlds')
 }
 async function menuActions(a){
   const [key,arg]=a.split(':')
   switch(key){
     case 'menu':
-      modal(g.c.name,'<small>'+esc(g.c.type)+' · Seed '+esc(g.c.seed)+' · '+(saveError?'Save unavailable':'Autosaves on this device')+'</small><div class="group">'+tile('new','plus','New world')+tile('worlds','load','Saved worlds')+tile('backup','save','Export save')+tile('import','load','Import save')+tile('png','export','Export map PNG')+'<hr>'+tile('mode','dice','Game mode',g.c.mode)+tile('deck','cards','Card deck')+tile('settings','settings','Settings')+tile('help','help','How to play')+'</div>');break
-    case 'worlds':{
-      const list=await saves();modal('Saved worlds',btn('new',icon('plus',17)+'New world','primary')+'<div class="group">'+list.map(s=>tile('load:'+s.id,'globe',s.name,'Year '+s.y+' · '+s.n+' nations'+(g.id===s.id?' · Current':''))).join('')+'</div>'+btn('import','Import save','secondary'));break
-    }
-    case 'load':{
-      let head=(await saves()).find(x=>x.id===arg);let a=await load(head);init(a);write();break
-    }
+      modal(g.c.name,'<small>'+esc(g.c.type)+' · Seed '+esc(g.c.seed)+' · '+(saveError?'Save unavailable':'Autosaves on this device')+'</small><div class="group">'+tile('saveGame','save','Save game')+tile('worlds','load','Saved worlds')+tile('new','plus','New world')+tile('backup','export','Export save')+tile('import','load','Import save')+tile('png','export','Export map PNG')+'<hr>'+tile('mode','dice','Game mode',g.c.mode)+tile('deck','cards','Card deck')+tile('settings','settings','Settings')+tile('help','help','How to play')+'</div>');break
+    case 'worlds':return showSaves()
+    case 'saveGame':return showSaves(true)
+    case 'saveNew':
+      $('[data-a="saveNew"]').disabled=true
+      return keepSave($('#saveName').value)
+    case 'remove':case 'overwrite':case 'load':return slotAction(key,arg)
     case 'backup':backup(g);close();break
     case 'import':$('#import').click();break
     case 'mask':$('#importMap').click();break
@@ -512,9 +579,11 @@ async function menuActions(a){
     case 'event':return showEvent(+arg)
     case 'branch':{
       let a=historyGame
-      a.c.name=g.c.name+' · '+a.y
-      a.commit('New timeline','Branched from '+g.c.name+' in year '+a.y+'.',[],false)
-      init(a,true);toast('New timeline saved. The original is unchanged.');break
+      return confirmSlot('Branch here?','Starting a timeline at year '+a.y+' replaces the autosave. Use Save game first to keep your current timeline.','Branch',()=>{
+        a.c.name=g.c.name+' · '+a.y
+        a.commit('New timeline','Branched from '+g.c.name+' in year '+a.y+'.',[],false)
+        init(a,true);toast('New timeline started.')
+      })
     }
     case 'addnote':modal('Historical note','<label>Year '+g.y+'<textarea id="note" maxlength="1200" rows="6"></textarea></label>'+btn('note','Record note','primary'));break
     case 'note':if($('#note').value.trim())finishEvent(g.commit('Note',$('#note').value.trim(),[],false));break

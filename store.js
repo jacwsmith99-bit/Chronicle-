@@ -1,33 +1,72 @@
 import {Game,layers} from './game.js'
 import {usesGeneratedRivers} from './world.js'
+export const AUTOSAVE='autosave'
+const stores=['heads','worlds','history']
+const historyKeys=id=>IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER])
 let db
-async function open(){
-  if(db)return db
-  db=await new Promise((ok,fail)=>{
+function open(){
+  return db??=new Promise((ok,fail)=>{
     let q=indexedDB.open('chronicle-worlds',1)
     q.onupgradeneeded=()=>{for(let s of ['worlds','heads','history'])q.result.createObjectStore(s)}
-    q.onerror=()=>fail(q.error);q.onsuccess=()=>ok(q.result)
+    q.onerror=()=>{db=null;fail(q.error)}
+    q.onsuccess=()=>ok(q.result)
   })
-  return db
 }
-async function read(s,key,all=false){
-  let conn=await open()
+export async function saves(){
+  const conn=await open()
   return new Promise((ok,fail)=>{
-    let t=conn.transaction(s).objectStore(s),q=all?t.getAll(key):t.get(key)
-    q.onsuccess=()=>ok(q.result);q.onerror=()=>fail(q.error)
+    const q=conn.transaction('heads').objectStore('heads').getAll()
+    q.onsuccess=()=>ok(q.result.sort((a,b)=>b.time-a.time))
+    q.onerror=()=>fail(q.error)
   })
 }
-export async function saves(){return (await read('heads',null,true)).sort((a,b)=>b.time-a.time)}
 function record(g){return {v:1,initial:g.initial,w:g.w,h:g.h,terrain:g.terrain,rivers:g.rivers,land:g.land,id:g.id}}
-export async function save(g,full=false){
-  let conn=await open()
+
+// Read the current slot and update all three stores in one transaction. A failed
+// overwrite (including out-of-space errors) leaves the previous slot intact.
+async function editSlot(id,expected,edit){
+  const conn=await open()
   return new Promise((ok,fail)=>{
-    let t=conn.transaction(['heads','worlds','history'],'readwrite')
-    if(full||g.events.length===1)t.objectStore('worlds').put(record(g),g.id)
-    let start=full?0:Math.max(0,g.events.length-1)
-    for(let j=start;j<g.events.length;j++)t.objectStore('history').put(g.events[j],[g.id,j])
-    t.objectStore('heads').put({id:g.id,time:Date.now(),name:g.c.name,turn:g.turn,y:g.y,n:g.active.length,held:g.held,count:g.events.length},g.id)
-    t.oncomplete=ok;t.onabort=()=>fail(t.error)
+    const tx=conn.transaction(stores,'readwrite')
+    const heads=tx.objectStore('heads'),q=heads.get(id)
+    let error
+    tx.oncomplete=()=>ok(id)
+    tx.onabort=()=>fail(error||tx.error||Error('Could not update this save.'))
+    q.onsuccess=()=>{
+      try{
+        if(expected&&(!q.result||q.result.time!==expected.time||q.result.writer!==expected.writer))
+          throw Error('This save has changed. Reopen Saved worlds and try again.')
+        edit(q.result,heads,tx.objectStore('worlds'),tx.objectStore('history'))
+      }catch(e){error=e;tx.abort()}
+    }
+  })
+}
+function persist(g,id,label,full,expected){
+  const count=g.events.length,auto=id===AUTOSAVE
+  const head={id,kind:auto?'auto':'manual',label,writer:g.id,time:Date.now(),
+    name:g.c.name,turn:g.turn,y:g.y,n:g.active.length,held:g.held,count}
+  return editSlot(id,expected,(old,heads,worlds,history)=>{
+    // A different world or tab must replace the entire timeline, even if
+    // both games have reached the same turn. Normal turns only append deltas.
+    const replace=full||!auto||old?.writer!==head.writer||old.count>count
+    if(replace){
+      history.delete(historyKeys(id))
+      worlds.put(record(g),id)
+    }
+    for(let j=replace?0:old.count;j<count;j++)history.put(g.events[j],[id,j])
+    heads.put(head,id)
+  })
+}
+export function save(g,full=false){return persist(g,AUTOSAVE,null,full)}
+export function saveManual(g,label,previous){
+  if(previous?.id===AUTOSAVE)throw Error('Choose a manual save.')
+  return persist(g,previous?.id??crypto.randomUUID(),label.trim()||g.c.name,true,previous)
+}
+export function deleteSave(head){
+  return editSlot(head.id,head,(_,heads,worlds,history)=>{
+    heads.delete(head.id)
+    worlds.delete(head.id)
+    history.delete(historyKeys(head.id))
   })
 }
 function hydrate(base,events){
@@ -40,9 +79,23 @@ function hydrate(base,events){
   return g
 }
 export async function load(head){
-  const g=hydrate(await read('worlds',head.id),await read('history',IDBKeyRange.bound([head.id,0],[head.id,head.count-1]),true))
-  if(g.events.length!==head.count)throw Error('Incomplete world history.')
-  g.held=head.held||null;return g
+  const conn=await open()
+  const [current,base,events]=await new Promise((ok,fail)=>{
+    const tx=conn.transaction(stores)
+    const h=tx.objectStore('heads').get(head.id)
+    const world=tx.objectStore('worlds').get(head.id)
+    const history=tx.objectStore('history').getAll(historyKeys(head.id))
+    tx.oncomplete=()=>ok([h.result,world.result,history.result])
+    tx.onabort=()=>fail(tx.error)
+  })
+  if(!current||current.time!==head.time||current.writer!==head.writer)
+    throw Error('This save has changed. Reopen Saved worlds and try again.')
+  if(events.length!==current.count)throw Error('Incomplete world history.')
+  const g=hydrate(base,events)
+  // Play a separate copy. Future autosaves can never target the manual slot.
+  g.id=crypto.randomUUID()
+  g.held=current.held||null
+  return g
 }
 export function download(blob,file){
   let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=file;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
