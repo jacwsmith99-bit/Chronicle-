@@ -17,6 +17,7 @@ export const regions={
   Scandinavia:[3,33,72,54],Japan:[128,147,46,30],'Southeast Asia':[90,143,28,-12],
   'Indian Subcontinent':[60,99,38,5],Caribbean:[-91,-59,28,9]
 }
+export const usesGeneratedRivers=type=>!regions[type]&&type!=='Custom mask'
 export const terrains=['Ocean','Plains','Forest','Hills','Mountains','Desert','Tundra','Wetlands','Ice','Grassland']
 export const terrainColors=['','#bbc482','#649673','#ac9b76','#8a827e','#e1c288','#abb8b1','#6ca9a0','#d9e6e9','#93bd79']
 export const landCost=[0,1,1.2,1.3,2,1.5,1.7,1.5,3,1]
@@ -172,7 +173,7 @@ export const baseConfig={name:'Eldara',seed:'Eldara',size:1024,type:'Continents'
 // The routing cost varies with slope, bedrock and the world's seed.
 function drainage(terrain,w,c){
   const count=terrain.length,rivers=new Uint8Array(count)
-  if(!c.rivers)return rivers
+  if(!c.rivers||!usesGeneratedRivers(c.type))return rivers
   const r=rng(c.seed+'rivers'),d=new Uint16Array(count),offset=[1,-1,w,-w,w+1,w-1,1-w,-w-1]
   let noise=field(c.seed+'drainage')
   for(let i=0;i<count;i++){

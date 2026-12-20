@@ -1,4 +1,4 @@
-const CACHE='chronicle-shell-v1'
+const CACHE='chronicle-shell-v2'
 const entries=['./','./index.html','./style.css','./app.js','./map.js','./game.js','./world.js','./icons.js','./flags.js','./store.js','./earth.json','./manifest.webmanifest','./fonts/DMSans_400Regular.woff','./fonts/DMSans_700Bold.woff','./fonts/Lora_400Regular.woff','./fonts/Lora_700Bold.woff']
 const shell=new Set(entries.map(path=>new URL(path,self.registration.scope).href))
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(entries)).then(()=>self.skipWaiting())))

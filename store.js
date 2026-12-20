@@ -1,4 +1,5 @@
 import {Game,layers} from './game.js'
+import {usesGeneratedRivers} from './world.js'
 let db
 async function open(){
   if(db)return db
@@ -34,6 +35,8 @@ function hydrate(base,events){
   let g=Object.assign(Object.create(Game.prototype),base,{events})
   g.seek(events.length-1)
   if(!g.n||!g.c||!g.land||layers.some(k=>g[k].length!==g.terrain.length)||g.n.some(a=>a&&(!a.flag||!/^#[0-9a-f]{6}$/i.test(a.color))))throw Error('Invalid world data.')
+  // Older saves baked fictional rivers into real maps and custom land masks.
+  if(!usesGeneratedRivers(g.c.type))g.rivers?.fill(0)
   return g
 }
 export async function load(head){

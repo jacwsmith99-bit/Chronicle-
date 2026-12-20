@@ -1,6 +1,6 @@
 import {icon} from './icons.js'
 import {Game,Draft,deck,simulate,modes,eras,govs,years} from './game.js'
-import {baseConfig,geography,getEarth,colors,clamp,regions,terrainColors,terrains,landCost} from './world.js'
+import {baseConfig,geography,getEarth,colors,clamp,regions,terrainColors,terrains,landCost,usesGeneratedRivers} from './world.js'
 import {drawFlag,flag,motifs,emblems} from './flags.js'
 import {View,views,paintLand} from './map.js'
 import {saves,save,load,backup,download,importWorld} from './store.js'
@@ -398,6 +398,7 @@ function readCfg(){
   if(!real&&cfg.populate==='Borders')cfg.populate=$('#populate').value='Empty'
   $('#populate option[value="Borders"]').disabled=!real
   $('#maskTools').hidden=!custom
+  $('#rivers').closest('label').hidden=!usesGeneratedRivers(cfg.type)
   $('#count').disabled=!['Continents','Fragmented World'].includes(cfg.type)
   $('#num').disabled=['Empty','Borders'].includes(cfg.populate)
   for(let k of ['cover','rough','islands'])$('#'+k).disabled=real||custom
